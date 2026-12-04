@@ -279,19 +279,17 @@ function Editor({ workspace, subject, search, navigate }: {
     {error && <p className="notice status" role="alert">{error}</p>}
     {drive !== undefined && <StoreContext.Provider value={store}>
       <ResourceUIHostProvider value={host}>
-        <LocaleProvider>
-          <DropdownContainer>
-            <DialogGlobalContextProvider>
-              <PopoverContainer>
-                <FormValidationContextProvider onValidationChange={() => {}}>
-                  <CustomContextItemsProvider>
-                    <ResourceEditor subject={subject} />
-                  </CustomContextItemsProvider>
-                </FormValidationContextProvider>
-              </PopoverContainer>
-            </DialogGlobalContextProvider>
-          </DropdownContainer>
-        </LocaleProvider>
+        <DropdownContainer>
+          <DialogGlobalContextProvider>
+            <PopoverContainer>
+              <FormValidationContextProvider onValidationChange={() => {}}>
+                <CustomContextItemsProvider>
+                  <ResourceEditor subject={subject} />
+                </CustomContextItemsProvider>
+              </FormValidationContextProvider>
+            </PopoverContainer>
+          </DialogGlobalContextProvider>
+        </DropdownContainer>
       </ResourceUIHostProvider>
     </StoreContext.Provider>}
   </>;
@@ -312,6 +310,8 @@ createRoot(document.getElementById('root')!).render(
   <ThemeProvider theme={theme}>
     <GlobalStyle />
     <Toaster />
-    <App />
+    <LocaleProvider>
+      <App />
+    </LocaleProvider>
   </ThemeProvider>,
 );

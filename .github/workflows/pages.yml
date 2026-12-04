@@ -37,6 +37,8 @@ jobs:
       - run: pnpm run setup
       - run: pnpm test
       - run: pnpm build
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:browser
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

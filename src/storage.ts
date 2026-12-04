@@ -146,7 +146,7 @@ export async function openWorkspace(account: string, onError: (error: unknown) =
     }
     store.setDrive(drive.subject);
     if (!drive.get(server.properties.defaultOntology)) await store.createDefaultOntology(drive);
-    const result = await buildTableFromSpec(store, { name, columns: [] }, {
+    const result = await buildTableFromSpec(store, { name, rowName: 'Row', columns: [] }, {
       parent: drive.subject,
       driveSubject: drive.subject,
       addToOntology: async resource => { await resource.save(); },
