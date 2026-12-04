@@ -12,7 +12,7 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -33,6 +33,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: vendor-packages/atomic-table-page -> target/wasm-pack
+          cache-on-failure: true
       - run: pnpm install --frozen-lockfile
       - run: pnpm run setup
       - run: pnpm test
