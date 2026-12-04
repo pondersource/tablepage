@@ -1,0 +1,4 @@
+[submodule "vendor-packages/atomic-table-page"]
+	path = vendor-packages/atomic-table-page
+	url = https://github.com/ontola/atomic-server.git
+	branch = develop-tablepage
