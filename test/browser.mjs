@@ -9,7 +9,7 @@ const files = new Map();
 const cors = {
   'access-control-allow-origin': '*',
   'access-control-allow-methods': 'GET, PUT, OPTIONS',
-  'access-control-allow-headers': '*',
+  'access-control-allow-headers': 'authorization, content-type, if-match, if-none-match',
   'access-control-expose-headers': 'ETag',
 };
 const server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
@@ -18,6 +18,8 @@ const browser = await chromium.launch();
 
 async function openConnectedPage() {
   const page = await browser.newPage({ locale: 'en-US' });
+  page.on('pageerror', error => console.error(error));
+  page.on('console', message => { if (message.type() === 'error') console.error(message.text()); });
   await page.route(/https:\/\/storage\.example\.test\//, async route => {
     const request = route.request();
     const url = new URL(request.url());
@@ -66,7 +68,12 @@ async function openConnectedPage() {
   await page.goto(app);
   await page.getByLabel('remoteStorage address').fill('tester@storage.example.test');
   await page.getByRole('button', { name: 'Connect remoteStorage' }).click();
-  await page.getByRole('button', { name: 'New table' }).waitFor();
+  try {
+    await page.getByRole('button', { name: 'New table' }).waitFor();
+  } catch (error) {
+    console.error(await page.locator('body').innerText());
+    throw error;
+  }
   return page;
 }
 
