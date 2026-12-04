@@ -17,5 +17,5 @@ export default defineConfig({
   optimizeDeps: {
     exclude: ['loro-crdt/web', '@tomic/lib', '@tomic/react', '@tomic/resource-ui', '@tomic/ui', '@tomic/table', '@tomic/table-page'],
   },
-  build: { target: 'es2022' },
+  build: { target: 'es2022', license: { fileName: 'THIRD-PARTY-NOTICES.md' } },
 });

@@ -16,7 +16,9 @@ if (!process.argv.includes('--reuse-build')) {
   run('git', ['submodule', 'update', '--init', '--', modulePath], root);
   run('pnpm', ['--filter', '@tomic/table-page...', 'install', '--frozen-lockfile'], browser);
   run('pnpm', ['--filter', '@tomic/table-page...', 'build'], browser);
-  run('node', ['data-browser/scripts/build-wasm.mjs'], browser);
+  if (process.env.TABLEPAGE_WASM_CACHE_HIT !== 'true') {
+    run('node', ['data-browser/scripts/build-wasm.mjs'], browser);
+  }
 }
 
 mkdirSync(path('../node_modules/@tomic'), { recursive: true });
@@ -33,3 +35,5 @@ for (const asset of ['atomic_wasm.js', 'atomic_wasm_bg.wasm']) {
   copyFileSync(`${browser}data-browser/public/wasm/${asset}`, path(`../public/atomic/${asset}`));
 }
 copyFileSync(`${browser}lib/dist/client-db.worker.js`, path('../public/atomic/client-db.worker.js'));
+copyFileSync(path(`../${modulePath}/LICENSE`), path('../public/atomic/LICENSE'));
+copyFileSync(`${browser}table-page/LICENSE`, path('../public/atomic/LICENSE-TablePage'));

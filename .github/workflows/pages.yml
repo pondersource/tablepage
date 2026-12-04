@@ -12,7 +12,7 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -27,15 +27,32 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
+      - name: Read the Atomic Server pin
+        id: atomic-pin
+        run: echo "revision=$(git -C vendor-packages/atomic-table-page rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        id: atomic-wasm
+        with:
+          path: vendor-packages/atomic-table-page/browser/data-browser/public/wasm
+          key: tablepage-wasm-${{ runner.os }}-${{ steps.atomic-pin.outputs.revision }}
       - name: Install the pinned Rust toolchain and WASM target
+        if: steps.atomic-wasm.outputs.cache-hit != 'true'
         working-directory: vendor-packages/atomic-table-page
         run: rustup target add wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
+        if: steps.atomic-wasm.outputs.cache-hit != 'true'
         with:
           workspaces: vendor-packages/atomic-table-page -> target/wasm-pack
           cache-on-failure: true
       - run: pnpm install --frozen-lockfile
       - run: pnpm run setup
+        env:
+          TABLEPAGE_WASM_CACHE_HIT: ${{ steps.atomic-wasm.outputs.cache-hit }}
+      - uses: actions/cache/save@v4
+        if: steps.atomic-wasm.outputs.cache-hit != 'true'
+        with:
+          path: vendor-packages/atomic-table-page/browser/data-browser/public/wasm
+          key: ${{ steps.atomic-wasm.outputs.cache-primary-key }}
       - run: pnpm test
       - run: pnpm build
       - run: pnpm exec playwright install --with-deps chromium
