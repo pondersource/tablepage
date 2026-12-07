@@ -5,8 +5,8 @@ stores tables through remoteStorage.js. Use the storage widget to connect an
 account or an Atomic drive, then create a table and use the standard TablePage
 controls to add rows, columns and views.
 
-For Atomic, choose **Atomic** in the widget, provide your Atomic Server's HTTPS
-origin and a private drive DID or link, then open the approval page and grant
+Choose **Atomic** in the widget and paste your private drive’s URL. Make sure the
+drive is synced to the server in that URL. Open the approval page and grant
 **Read and edit** access. TablePage stores its revisions as app-scoped data in
 that drive. It opens the tables created through this app connection.
 

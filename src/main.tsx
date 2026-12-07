@@ -1,6 +1,7 @@
 import { Component, useEffect, useMemo, useRef, useState, type FormEvent, type PropsWithChildren } from 'react';
 import { createRoot } from 'react-dom/client';
 import Widget from '@pondersource/rs-widget';
+import { configureAtomicDriveLink } from './atomicWidget';
 import { StoreContext, core, dataBrowser, useResource } from '@tomic/react';
 import { TablePage } from '@tomic/table-page';
 import { LocaleProvider, ResourceUIHostProvider, type ResourceUIHost } from '@tomic/resource-ui';
@@ -62,6 +63,7 @@ function App() {
 
     const widget = new Widget(remoteStorage, { skipInitial: true, modalBackdrop: false });
     widget.attach(target);
+    configureAtomicDriveLink(target);
 
     const updateConnection = () => {
       const next = currentConnection();

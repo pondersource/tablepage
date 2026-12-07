@@ -5,7 +5,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve, sep } from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type TestInfo } from '@playwright/test';
 // The shared Atomic workflow runs this spec inside the upstream e2e checkout.
 let fixtures: typeof import('./test-utils');
 
@@ -45,12 +45,20 @@ test.afterAll(async () => {
   if (directory) await rm(directory, { recursive: true, force: true });
 });
 
-async function connectToDrive(page: Page, drive: string) {
+async function connectToDrive(page: Page, drive: string, testInfo: TestInfo) {
   const { SERVER_URL } = fixtures;
   await page.goto(app);
   await page.getByRole('button', { name: 'Atomic', exact: true }).click();
-  await page.getByLabel('Atomic server URL').fill(SERVER_URL);
-  await page.getByLabel('Atomic drive DID or link').fill(drive);
+  const field = page.getByRole('textbox', { name: 'Atomic drive URL', exact: true });
+  await expect(field).toBeFocused();
+  await expect(field).toHaveAccessibleDescription('Paste the drive URL. Make sure the drive is synced to that server.');
+  await expect(page.getByLabel('Atomic server URL')).toHaveCount(0);
+  await testInfo.attach(`Atomic connection form ${page.viewportSize()?.width}px`, {
+    body: await page.screenshot(), contentType: 'image/png',
+  });
+  const driveLink = new URL('/app/show', SERVER_URL);
+  driveLink.searchParams.set('subject', drive);
+  await field.fill(driveLink.href);
   await page.getByRole('button', { name: 'Create app key' }).click();
   const link = page.getByRole('link', { name: 'Open Atomic to approve' });
   await expect(link).toBeVisible();
@@ -100,7 +108,7 @@ test('creates and reopens a table through a private drive on a separate Atomic S
   const { drive, secret } = await createOwnerDrive(fixtures.SERVER_URL);
   await signInOwner(page, secret);
   const first = await context.newPage();
-  await connectToDrive(first, drive);
+  await connectToDrive(first, drive, testInfo);
   await first.getByRole('textbox', { name: 'New table name' }).fill('Atomic storage check');
   await first.getByRole('button', { name: 'New table' }).click();
   await expect(first.getByRole('grid')).toBeVisible({ timeout: 65_000 });
@@ -114,7 +122,7 @@ test('creates and reopens a table through a private drive on a separate Atomic S
     const owner = await second.newPage();
     await signInOwner(owner, secret);
     const reopened = await second.newPage();
-    await connectToDrive(reopened, drive);
+    await connectToDrive(reopened, drive, testInfo);
     await expect(reopened.getByRole('heading', { name: 'Atomic storage check', exact: true })).toBeVisible({ timeout: 45_000 });
     await expect(reopened.getByRole('grid')).toBeVisible();
     await testInfo.attach('Atomic table mobile', { body: await reopened.screenshot(), contentType: 'image/png' });
