@@ -48,7 +48,7 @@ async function connectToDrive(page: Page, drive: string) {
   const link = page.getByRole('link', { name: 'Open Atomic to approve' });
   await expect(link).toBeVisible();
   expect(new URL((await link.getAttribute('href'))!).origin).toBe(SERVER_URL);
-  const popup = page.waitForEvent('popup');
+  const popup = page.context().waitForEvent('page');
   await link.click();
   const approval = await popup;
   await approval.getByRole('button', { name: 'Allow', exact: true }).click();
@@ -74,6 +74,7 @@ test('creates and reopens a table through a private drive on a separate Atomic S
   const second = await browser.newContext({ viewport: { width: 390, height: 844 } });
   try {
     const owner = await second.newPage();
+    await owner.goto(new URL('/app/welcome', SERVER_URL).href);
     await signIn(owner, ownerSecret);
     const reopened = await second.newPage();
     await connectToDrive(reopened, drive);

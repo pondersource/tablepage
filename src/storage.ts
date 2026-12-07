@@ -39,7 +39,10 @@ const atomicSDK = {
 };
 RemoteStorage.Atomic.loadSDK = async () => atomicSDK as unknown as AtomicSDK;
 
-export const remoteStorage = new RemoteStorage({ cache: false });
+export const remoteStorage = new RemoteStorage({
+  cache: false,
+  disableFeatures: ['Solid', 'LWS', 'OneDrive', 'NextGraph'],
+});
 remoteStorage.access.claim('tablepage', 'rw');
 
 const revisionFolder = 'v1/revisions/';
