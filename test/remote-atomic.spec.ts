@@ -64,11 +64,34 @@ async function connectToDrive(page: Page, drive: string) {
   await expect(page.getByRole('button', { name: 'New table' })).toBeVisible({ timeout: 45_000 });
 }
 
+async function createOwnerDrive(serverURL: string) {
+  // The production host image omits /app/dev-drive. Bootstrap via the same
+  // signed HTTP commits a real client sends and use native consent in Chrome.
+  const { Agent, Client, Store, agentSubjectFromPublicKey, enableLoro } =
+    require('@tomic/lib') as typeof import('@tomic/lib');
+  await enableLoro();
+  const { privateKey, publicKey } = await Agent.generateKeyPair();
+  const { subject } = agentSubjectFromPublicKey(publicKey);
+  const agent = Agent.fromSecret(Agent.buildSecret(privateKey, subject), 'js');
+  const client = new Client();
+  const endpoint = new URL('/commit', serverURL).href;
+  const store = new Store({
+    agent, serverUrl: serverURL, noServer: true, requireOnlineWrites: true,
+    commitTransport: commit => client.postCommit(commit, endpoint),
+  });
+  const drive = await store.createDrive('Private TablePage acceptance drive');
+  return { drive: drive.subject, secret: Agent.buildSecret(privateKey, subject, drive.subject) };
+}
+
+async function signInOwner(page: Page, secret: string) {
+  await page.goto(new URL('/app/welcome', fixtures.SERVER_URL).href);
+  await fixtures.signIn(page, secret);
+}
+
 test('creates and reopens a table through a private drive on a separate Atomic Server', async ({ page, context, browser }, testInfo) => {
   test.setTimeout(180_000);
-  const { devDrive, getCurrentSubject, SERVER_URL, signIn } = fixtures;
-  const ownerSecret = await devDrive(page);
-  const drive = await getCurrentSubject(page);
+  const { drive, secret } = await createOwnerDrive(fixtures.SERVER_URL);
+  await signInOwner(page, secret);
   const first = await context.newPage();
   await connectToDrive(first, drive);
   await first.getByRole('textbox', { name: 'New table name' }).fill('Atomic storage check');
@@ -82,8 +105,7 @@ test('creates and reopens a table through a private drive on a separate Atomic S
   const second = await browser.newContext({ viewport: { width: 390, height: 844 } });
   try {
     const owner = await second.newPage();
-    await owner.goto(new URL('/app/welcome', SERVER_URL).href);
-    await signIn(owner, ownerSecret);
+    await signInOwner(owner, secret);
     const reopened = await second.newPage();
     await connectToDrive(reopened, drive);
     await expect(reopened.getByRole('heading', { name: 'Atomic storage check', exact: true })).toBeVisible({ timeout: 45_000 });
