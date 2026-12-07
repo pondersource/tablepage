@@ -7,13 +7,19 @@ import { tmpdir } from 'node:os';
 import { extname, join, resolve, sep } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 // The shared Atomic workflow runs this spec inside the upstream e2e checkout.
-import { devDrive, getCurrentSubject, SERVER_URL, signIn } from './test-utils';
+let fixtures: typeof import('./test-utils');
 
 let server: Server;
 let directory: string;
 let app: string;
 
 test.beforeAll(async () => {
+  // The host runs from a prebuilt image. Build the JS SDK that the upstream
+  // Playwright fixture imports from this source checkout.
+  execFileSync('pnpm', ['--filter', '@tomic/lib...', 'build'], {
+    cwd: resolve(process.cwd(), '..'), stdio: 'inherit',
+  });
+  fixtures = require('./test-utils');
   directory = await mkdtemp(join(tmpdir(), 'tablepage-e2e-'));
   execFileSync('tar', ['-xf', process.env.APP_BUNDLE!, '-C', directory]);
   const mime: Record<string, string> = {
@@ -35,11 +41,12 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  await new Promise<void>(done => server.close(() => done()));
-  await rm(directory, { recursive: true, force: true });
+  if (server) await new Promise<void>(done => server.close(() => done()));
+  if (directory) await rm(directory, { recursive: true, force: true });
 });
 
 async function connectToDrive(page: Page, drive: string) {
+  const { SERVER_URL } = fixtures;
   await page.goto(app);
   await page.getByRole('button', { name: 'Atomic', exact: true }).click();
   await page.getByLabel('Atomic server URL').fill(SERVER_URL);
@@ -59,6 +66,7 @@ async function connectToDrive(page: Page, drive: string) {
 
 test('creates and reopens a table through a private drive on a separate Atomic Server', async ({ page, context, browser }, testInfo) => {
   test.setTimeout(180_000);
+  const { devDrive, getCurrentSubject, SERVER_URL, signIn } = fixtures;
   const ownerSecret = await devDrive(page);
   const drive = await getCurrentSubject(page);
   const first = await context.newPage();
