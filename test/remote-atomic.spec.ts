@@ -1,0 +1,86 @@
+import { execFileSync } from 'node:child_process';
+import { createReadStream } from 'node:fs';
+import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { extname, join, resolve, sep } from 'node:path';
+import { expect, test, type Page } from '@playwright/test';
+// The shared Atomic workflow runs this spec inside the upstream e2e checkout.
+import { devDrive, getCurrentSubject, SERVER_URL, signIn } from './test-utils';
+
+let server: Server;
+let directory: string;
+let app: string;
+
+test.beforeAll(async () => {
+  directory = await mkdtemp(join(tmpdir(), 'tablepage-e2e-'));
+  execFileSync('tar', ['-xf', process.env.APP_BUNDLE!, '-C', directory]);
+  const mime: Record<string, string> = {
+    '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css',
+    '.wasm': 'application/wasm',
+  };
+  server = createServer(async (request, response) => {
+    const path = new URL(request.url!, 'http://localhost').pathname;
+    const file = resolve(directory, '.' + (path === '/' ? '/index.html' : path));
+    if (!file.startsWith(directory + sep) || !(await stat(file).catch(() => undefined))?.isFile()) {
+      response.writeHead(404).end();
+      return;
+    }
+    response.setHeader('content-type', mime[extname(file)] ?? 'application/octet-stream');
+    createReadStream(file).pipe(response);
+  });
+  await new Promise<void>(ready => server.listen(0, '127.0.0.1', ready));
+  app = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+});
+
+test.afterAll(async () => {
+  await new Promise<void>(done => server.close(() => done()));
+  await rm(directory, { recursive: true, force: true });
+});
+
+async function connectToDrive(page: Page, drive: string) {
+  await page.goto(app);
+  await page.getByRole('button', { name: 'Atomic', exact: true }).click();
+  await page.getByLabel('Atomic server URL').fill(SERVER_URL);
+  await page.getByLabel('Atomic drive DID or link').fill(drive);
+  await page.getByRole('button', { name: 'Create app key' }).click();
+  const link = page.getByRole('link', { name: 'Open Atomic to approve' });
+  await expect(link).toBeVisible();
+  expect(new URL((await link.getAttribute('href'))!).origin).toBe(SERVER_URL);
+  const popup = page.waitForEvent('popup');
+  await link.click();
+  const approval = await popup;
+  await approval.getByRole('button', { name: 'Allow', exact: true }).click();
+  await expect(approval.locator('[data-test=connect-agent-done]')).toBeVisible();
+  await approval.close();
+  await expect(page.getByRole('button', { name: 'New table' })).toBeVisible({ timeout: 45_000 });
+}
+
+test('creates and reopens a table through a private drive on a separate Atomic Server', async ({ page, context, browser }, testInfo) => {
+  test.setTimeout(180_000);
+  const ownerSecret = await devDrive(page);
+  const drive = await getCurrentSubject(page);
+  const first = await context.newPage();
+  await connectToDrive(first, drive);
+  await first.getByRole('textbox', { name: 'New table name' }).fill('Atomic storage check');
+  await first.getByRole('button', { name: 'New table' }).click();
+  await expect(first.getByRole('grid')).toBeVisible({ timeout: 65_000 });
+  await expect(first.getByRole('heading', { name: 'Atomic storage check', exact: true })).toBeVisible();
+  await testInfo.attach('Atomic table desktop', { body: await first.screenshot(), contentType: 'image/png' });
+
+  // Independent browser storage and a new App Key. A successful read here
+  // has to come from the Atomic drive, since the local index starts empty.
+  const second = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  try {
+    const owner = await second.newPage();
+    await signIn(owner, ownerSecret);
+    const reopened = await second.newPage();
+    await connectToDrive(reopened, drive);
+    await expect(reopened.getByRole('heading', { name: 'Atomic storage check', exact: true })).toBeVisible({ timeout: 45_000 });
+    await expect(reopened.getByRole('grid')).toBeVisible();
+    await testInfo.attach('Atomic table mobile', { body: await reopened.screenshot(), contentType: 'image/png' });
+  } finally {
+    await second.close();
+  }
+});

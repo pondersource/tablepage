@@ -20,42 +20,41 @@ button:disabled { cursor: default; opacity: .6; }
   background: white;
   box-shadow: 0 1rem 2.5rem #173d2310;
 }
-.welcome-card h1 { margin: 1.1rem 0 0; font-size: 2.5rem; letter-spacing: -.055em; }
-.welcome-card p { margin: .5rem 0 1.5rem; color: #506157; }
+.welcome-card #welcome-title { margin: 1.1rem 0 0; font-size: 2.5rem; letter-spacing: -.055em; }
+.welcome-card > p { margin: .5rem 0 1.5rem; color: #506157; }
 .brand { display: inline-flex; gap: .55rem; align-items: center; color: #172620; text-decoration: none; font-weight: 700; white-space: nowrap; }
 .mark { color: #fff; background: #23644b; border-radius: .4rem; width: 1.8rem; height: 1.8rem; display: inline-grid; place-items: center; }
-.connect-form { display: grid; gap: .65rem; }
-.connect-form label { font-size: .9rem; font-weight: 650; }
-.connect-form input, .connect-form button { min-height: 2.8rem; }
+.welcome-card .rs-widget { margin: 0; }
+.app-shell { position: relative; }
+.storage-toolbar { position: absolute; top: 0; right: 0; z-index: 21000000; }
 .toolbar {
   display: flex;
   flex-wrap: wrap;
   gap: .65rem;
   align-items: center;
   min-height: var(--toolbar-height);
-  padding: .6rem 1rem;
+  padding: .6rem 4.5rem .6rem 1rem;
   border-bottom: 1px solid #dae1d9;
   background: white;
 }
 .toolbar select { max-width: 13rem; }
 .toolbar input { width: 10rem; max-width: 100%; }
-.toolbar input, .toolbar button, .toolbar select, .connect-form input, .connect-form button, .notice button {
+.toolbar input, .toolbar button, .toolbar select, .notice button {
   border: 1px solid #c8d6ca;
   border-radius: .45rem;
   background: white;
   color: inherit;
   padding: .42rem .65rem;
 }
-.toolbar .primary, .connect-form .primary { color: white; background: #23644b; border-color: #23644b; }
+.toolbar .primary { color: white; background: #23644b; border-color: #23644b; }
 .new-table { display: flex; gap: .45rem; }
-.disconnect { margin-left: auto; }
 .status, .empty, .record { padding: .75rem 1rem; }
 .record { max-width: 55rem; }
 .notice { color: #8d2922; overflow-wrap: anywhere; }
 .notice button { margin-left: .5rem; }
 @media (max-width: 600px) {
   :root { --toolbar-height: 7rem; }
-  .toolbar { gap: .45rem; padding: .6rem .65rem; }
+  .toolbar { gap: .45rem; padding-inline-start: .65rem; }
   .new-table { order: 1; width: 100%; }
   .new-table input { flex: 1; }
   .toolbar select { max-width: 10rem; }

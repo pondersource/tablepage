@@ -60,9 +60,22 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
+      - run: tar -C dist -cf "$RUNNER_TEMP/tablepage-dist.tar" .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tablepage-atomic-acceptance
+          path: ${{ runner.temp }}/tablepage-dist.tar
+
+  remote-atomic:
+    needs: build
+    uses: pondersource/unhosted-app-test-suite/.github/workflows/atomic.yml@588cdc57fb431d5add91e5f2ba7cfb447f5467d3
+    with:
+      artifact: tablepage-atomic-acceptance
+      bundle: tablepage-dist.tar
+      spec: test/remote-atomic.spec.ts
 
   deploy:
-    needs: build
+    needs: [build, remote-atomic]
     runs-on: ubuntu-24.04
     environment:
       name: github-pages

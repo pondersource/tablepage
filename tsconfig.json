@@ -6,7 +6,11 @@
     "jsx": "react-jsx",
     "strict": true,
     "skipLibCheck": true,
-    "types": ["vite/client"]
+    "types": ["vite/client"],
+    "paths": {
+      "@pondersource/rs": ["./vendor-packages/rs/release/types/remotestorage-all.d.ts"],
+      "@pondersource/rs-widget": ["./vendor-packages/rs-widget/index.d.ts"]
+    }
   },
   "include": ["src"]
 }

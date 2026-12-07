@@ -1,5 +1,6 @@
-import { Component, useEffect, useMemo, useState, type FormEvent, type PropsWithChildren } from 'react';
+import { Component, useEffect, useMemo, useRef, useState, type FormEvent, type PropsWithChildren } from 'react';
 import { createRoot } from 'react-dom/client';
+import Widget from '@pondersource/rs-widget';
 import { StoreContext, core, dataBrowser, useResource } from '@tomic/react';
 import { TablePage } from '@tomic/table-page';
 import { LocaleProvider, ResourceUIHostProvider, type ResourceUIHost } from '@tomic/resource-ui';
@@ -14,7 +15,7 @@ import { PopoverContainer } from '@tomic/ui/components/Popover';
 import { CalculatedPageHeight } from '@tomic/ui/globalCssVars';
 import { ThemeProvider, createGlobalStyle } from 'styled-components';
 import { Toaster } from 'react-hot-toast';
-import { atomicAsset, openWorkspace, remoteStorage, type Table, type Workspace } from './storage';
+import { atomicAsset, currentConnection, openWorkspace, remoteStorage, storageKey, type StorageConnection, type Table, type Workspace } from './storage';
 import './style.css';
 
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
@@ -51,68 +52,54 @@ function resourceURL(subject: string, extra?: Record<string, string>) {
 }
 
 function App() {
-  const [account, setAccount] = useState('');
-  const [address, setAddress] = useState('');
-  const [connecting, setConnecting] = useState(false);
-  const [ready, setReady] = useState(false);
+  const [connection, setConnection] = useState(currentConnection);
   const [error, setError] = useState('');
+  const widgetTarget = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const updateAccount = () => {
-      setAccount(remoteStorage.connected ? remoteStorage.remote.userAddress ?? '' : '');
-      setReady(true);
-      setConnecting(false);
+    const target = widgetTarget.current;
+    if (!target) return;
+
+    const widget = new Widget(remoteStorage, { skipInitial: true, modalBackdrop: false });
+    widget.attach(target);
+
+    const updateConnection = () => {
+      const next = currentConnection();
+      setConnection(previous => previous?.remote === next?.remote &&
+        previous?.address === next?.address && previous?.backend === next?.backend ? previous : next);
+      setError('');
     };
-    remoteStorage.on('ready', updateAccount);
-    remoteStorage.on('connected', updateAccount);
-    remoteStorage.on('disconnected', updateAccount);
-    remoteStorage.on('error', event => {
-      setError(message(event));
-      setConnecting(false);
-    });
+    const reportError = (failure: unknown) => setError(message(failure));
+    remoteStorage.on('ready', updateConnection);
+    remoteStorage.on('connected', updateConnection);
+    remoteStorage.on('disconnected', updateConnection);
+    remoteStorage.on('error', reportError);
+    return () => {
+      remoteStorage.removeEventListener('ready', updateConnection);
+      remoteStorage.removeEventListener('connected', updateConnection);
+      remoteStorage.removeEventListener('disconnected', updateConnection);
+      remoteStorage.removeEventListener('error', reportError);
+      widget.destroy();
+    };
   }, []);
 
-  function connect(event: FormEvent) {
-    event.preventDefault();
-    setError('');
-    setConnecting(true);
-    try {
-      remoteStorage.connect(address.trim());
-    } catch (failure) {
-      setError(message(failure));
-      setConnecting(false);
-    }
-  }
-
-  if (account) {
-    return <Connected key={account} account={account} authError={error} disconnect={() => {
-      setError('');
-      remoteStorage.disconnect();
-    }} />;
-  }
-
-  return <main className="welcome">
-    <section className="welcome-card" aria-labelledby="welcome-title">
-      <span className="brand"><span className="mark" aria-hidden="true">▦</span> Ponder Source</span>
-      <h1 id="welcome-title">TablePage</h1>
-      <p>Connect your remoteStorage account to create tables and edit them across devices.</p>
-      <form className="connect-form" onSubmit={connect}>
-        <label htmlFor="address">remoteStorage address</label>
-        <input id="address" type="email" placeholder="you@storage.example" value={address}
-          onChange={event => setAddress(event.target.value)} required />
-        <button className="primary" disabled={!ready || connecting}>
-          {connecting ? 'Connecting…' : 'Connect remoteStorage'}
-        </button>
-      </form>
-      {error && <p className="notice" role="alert">{error}</p>}
+  return <div className={connection ? 'app-shell' : 'welcome'}>
+    <section className={connection ? 'storage-toolbar' : 'welcome-card'} aria-label="Storage connection">
+      {!connection && <>
+        <span className="brand"><span className="mark" aria-hidden="true">▦</span> Ponder Source</span>
+        <h1 id="welcome-title">TablePage</h1>
+        <p>Connect your storage to create tables and edit them across devices.</p>
+      </>}
+      <div ref={widgetTarget} />
+      {!connection && error && <p className="notice" role="alert">{error}</p>}
     </section>
-  </main>;
+    {connection && <Connected key={storageKey(connection)} connection={connection} authError={error} />}
+  </div>;
 }
 
-function Connected({ account, authError, disconnect }: {
-  account: string;
+function Connected({ connection, authError }: {
+  connection: StorageConnection;
   authError: string;
-  disconnect: () => void;
 }) {
   const [workspace, setWorkspace] = useState<Workspace>();
   const [tables, setTables] = useState<Table[]>([]);
@@ -134,7 +121,7 @@ function Connected({ account, authError, disconnect }: {
     let timer: ReturnType<typeof setInterval> | undefined;
     const report = (failure: unknown) => { if (active) setError(message(failure)); };
     const load = async () => {
-      const session = await openWorkspace(account, report);
+      const session = await openWorkspace(connection, report);
       if (!active) return session.close();
       close = session.close;
       const update = async () => {
@@ -155,7 +142,7 @@ function Connected({ account, authError, disconnect }: {
       clearInterval(timer);
       close?.();
     };
-  }, [account, attempt]);
+  }, [connection, attempt]);
 
   const subject = search.subject || tables[0]?.subject;
   const table = tables.find(candidate => candidate.subject === subject);
@@ -204,7 +191,6 @@ function Connected({ account, authError, disconnect }: {
           onChange={event => setTableName(event.target.value)} required />
         <button className="primary" disabled={creating}>{creating ? 'Creating…' : 'New table'}</button>
       </form>}
-      <button className="disconnect" title={account} onClick={disconnect}>Disconnect</button>
     </header>
     {(authError || error) && <div className="notice status" role="alert">
       {authError || error}

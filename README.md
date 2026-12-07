@@ -1,8 +1,14 @@
 # TablePage
 
 A static Ponder Source app that renders Atomic's complete TablePage component and
-stores tables in your remoteStorage account. Connect an account, give a table a
-name and use the standard TablePage controls to add rows, columns and views.
+stores tables through remoteStorage.js. Use the storage widget to connect an
+account or an Atomic drive, then create a table and use the standard TablePage
+controls to add rows, columns and views.
+
+For Atomic, choose **Atomic** in the widget, provide your Atomic Server's HTTPS
+origin and a private drive DID or link, then open the approval page and grant
+**Read and edit** access. TablePage stores its revisions as app-scoped data in
+that drive. It opens the tables created through this app connection.
 
 The Atomic Server submodule follows `develop-tablepage`. Builds use its committed
 revision, as ELFA TablePage does. Update the gitlink to adopt a newer revision.

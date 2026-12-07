@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 
 const hash = createHash('sha256');
@@ -11,7 +12,11 @@ export default defineConfig({
   base: './',
   define: { __ATOMIC_ASSETS_VERSION__: JSON.stringify(hash.digest('hex').slice(0, 16)) },
   resolve: {
-    alias: [{ find: /^loro-crdt$/, replacement: 'loro-crdt/web' }],
+    alias: [
+      { find: /^loro-crdt$/, replacement: 'loro-crdt/web' },
+      { find: '@pondersource/rs', replacement: fileURLToPath(new URL('./vendor-packages/rs/release/remotestorage-all.js', import.meta.url)) },
+      { find: '@pondersource/rs-widget', replacement: fileURLToPath(new URL('./vendor-packages/rs-widget/build/widget.js', import.meta.url)) },
+    ],
     dedupe: ['react', 'react-dom', 'styled-components', 'react-hot-toast', 'loro-crdt'],
   },
   optimizeDeps: {

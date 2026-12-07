@@ -66,8 +66,10 @@ async function openConnectedPage() {
   });
 
   await page.goto(app);
-  await page.getByLabel('remoteStorage address').fill('tester@storage.example.test');
-  await page.getByRole('button', { name: 'Connect remoteStorage' }).click();
+  await page.getByRole('button', { name: 'Atomic', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'RemoteStorage', exact: true }).click();
+  await page.getByPlaceholder('user@provider.com').fill('tester@storage.example.test');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
   try {
     await page.getByRole('button', { name: 'New table' }).waitFor();
   } catch (error) {
