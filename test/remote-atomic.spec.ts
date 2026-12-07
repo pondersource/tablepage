@@ -58,10 +58,17 @@ async function connectToDrive(page: Page, drive: string) {
   const popup = page.context().waitForEvent('page');
   await link.click();
   const approval = await popup;
-  await approval.getByRole('button', { name: 'Allow', exact: true }).click();
-  await expect(approval.locator('[data-test=connect-agent-done]')).toBeVisible();
-  await approval.close();
-  await expect(page.getByRole('button', { name: 'New table' })).toBeVisible({ timeout: 45_000 });
+  try {
+    await approval.getByRole('button', { name: 'Allow', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'New table' })).toBeVisible({ timeout: 45_000 });
+    await expect(approval.getByRole('heading', { name: 'Connected', exact: true })).toBeVisible();
+  } catch (error) {
+    console.error('Atomic consent:', await approval.locator('body').innerText({ timeout: 2000 }).catch(() => '[closed]'));
+    console.error('TablePage:', await page.locator('body').innerText({ timeout: 2000 }).catch(() => '[closed]'));
+    throw error;
+  } finally {
+    await approval.close();
+  }
 }
 
 async function createOwnerDrive(serverURL: string) {
