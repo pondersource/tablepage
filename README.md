@@ -46,3 +46,7 @@ browser can rebuild this index from the remoteStorage account.
 Edits require an active connection to your storage provider. Server-hosted
 Atomic features, including public form submissions, uploads, workspace
 integrations and Atomic sharing, are outside this standalone host.
+
+The Atomic connection uses the public `rs.atomic.getNativeSession()` API. The
+build pins rs.js by Git commit, compiles its all-backend bundle and runs its
+Atomic unit tests; the widget remains a SHA-256-verified release archive.

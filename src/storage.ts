@@ -80,27 +80,15 @@ export async function openWorkspace(connection: StorageConnection, onError: (err
   return openRevisionWorkspace(connection, onError);
 }
 
-// Compatibility bridge to the pinned rs.js Atomic adapter. Reuse its approved,
-// non-extractable app key and resolved node, without copying the key to storage.
-// Replace this narrow runtime dependency with a public rs.js session API.
-type NativeAtomicSession = { drive: string; node: string; agent: string; keyPair: CryptoKeyPair };
-function atomicSession(remote: StorageConnection['remote']) {
-  return (remote as unknown as { connection?: NativeAtomicSession }).connection;
-}
-
 async function openNativeAtomicWorkspace(connection: StorageConnection, onError: (error: unknown) => void) {
-  const session = atomicSession(connection.remote);
-  if (!session || session.drive !== connection.address || !session.keyPair || !session.agent) {
+  const session = await remoteStorage.atomic?.getNativeSession();
+  if (!session || session.drive !== connection.address || !(session.agent instanceof Agent)) {
     throw new Error('The Atomic app key session is unavailable. Reconnect your drive.');
   }
-  const { drive, node } = session;
-  const agent = Agent.fromCryptoKeyPair(session.keyPair, session.agent);
-  if (agentSubjectFromPublicKey(await agent.getPublicKey()).subject !== agent.subject) {
-    throw new Error('The Atomic app key does not match its saved identity.');
-  }
+  const { drive, node, agent } = session;
   await enableLoro();
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(
-    JSON.stringify(['native-atomic-v1', node, drive, session.agent]),
+    JSON.stringify(['native-atomic-v1', node, drive, agent.subject]),
   ));
   const dbId = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
   const db = new ClientDbWorker(atomicAsset('atomic_wasm.js'), atomicAsset('client-db.worker.js'), {
@@ -110,7 +98,7 @@ async function openNativeAtomicWorkspace(connection: StorageConnection, onError:
   const assertActive = () => {
     const current = currentConnection();
     if (lifetime.signal.aborted || current?.remote !== connection.remote ||
-        current?.address !== drive || atomicSession(connection.remote) !== session) {
+        current?.address !== drive || session.signal.aborted) {
       throw new Error('The Atomic drive was disconnected.');
     }
   };
@@ -120,9 +108,7 @@ async function openNativeAtomicWorkspace(connection: StorageConnection, onError:
     if (url.origin !== node && (init.method ?? 'GET') !== 'GET') {
       throw new Error('Atomic writes must stay on the selected server.');
     }
-    const signal = init.signal
-      ? AbortSignal.any([lifetime.signal, init.signal])
-      : lifetime.signal;
+    const signal = AbortSignal.any([lifetime.signal, session.signal, ...(init.signal ? [init.signal] : [])]);
     return fetch(input, { ...init, signal, credentials: 'omit', redirect: 'error' });
   };
   const client = new Client(request);
@@ -140,21 +126,24 @@ async function openNativeAtomicWorkspace(connection: StorageConnection, onError:
   store.setDrive(drive);
   const stopErrors = store.on(StoreEvents.Error, onError);
   const close = () => {
+    if (lifetime.signal.aborted) return;
     lifetime.abort();
+    session.signal.removeEventListener('abort', close);
     stopErrors();
     store.setCommitTransport(undefined);
     store.disconnect();
     store.setClientDb(undefined);
     db.destroy();
   };
+  session.signal.addEventListener('abort', close, { once: true });
 
   const refresh = async () => {
     assertActive();
     const root = await store.fetchResourceFromServer(drive, { noWebSocket: true });
     if (root.error) throw root.error;
     if (!root.hasClasses(server.classes.drive) || root.subject !== drive ||
-        !root.getSubjects(core.properties.read).includes(session.agent) ||
-        !root.getSubjects(core.properties.write).includes(session.agent)) {
+        !root.getSubjects(core.properties.read).includes(agent.subject!) ||
+        !root.getSubjects(core.properties.write).includes(agent.subject!)) {
       throw new Error('The Atomic app key no longer has read and edit access to this drive.');
     }
   };
