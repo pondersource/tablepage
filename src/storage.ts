@@ -75,7 +75,157 @@ function revisionNames(listing: unknown): string[] {
   return Object.keys(listing);
 }
 
-export async function openWorkspace(connection: StorageConnection, onError: (error: unknown) => void) {
+export async function openWorkspace(connection: StorageConnection, onError: (error: unknown) => void, legacyAtomic = false) {
+  if (connection.backend === 'atomic' && !legacyAtomic) return openNativeAtomicWorkspace(connection, onError);
+  return openRevisionWorkspace(connection, onError);
+}
+
+async function openNativeAtomicWorkspace(connection: StorageConnection, onError: (error: unknown) => void) {
+  const session = await remoteStorage.atomic?.getNativeSession();
+  if (!session || session.drive !== connection.address || !(session.agent instanceof Agent)) {
+    throw new Error('The Atomic app key session is unavailable. Reconnect your drive.');
+  }
+  const { drive, node, agent } = session;
+  await enableLoro();
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(
+    JSON.stringify(['native-atomic-v1', node, drive, agent.subject]),
+  ));
+  const dbId = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
+  const db = new ClientDbWorker(atomicAsset('atomic_wasm.js'), atomicAsset('client-db.worker.js'), {
+    dbName: `tablepage-native-${dbId}.redb`,
+  });
+  const lifetime = new AbortController();
+  const assertActive = () => {
+    const current = currentConnection();
+    if (lifetime.signal.aborted || current?.remote !== connection.remote ||
+        current?.address !== drive || session.signal.aborted) {
+      throw new Error('The Atomic drive was disconnected.');
+    }
+  };
+  const request: typeof fetch = async (input, init = {}) => {
+    assertActive();
+    const url = new URL(input instanceof Request ? input.url : input);
+    if (url.origin !== node && (init.method ?? 'GET') !== 'GET') {
+      throw new Error('Atomic writes must stay on the selected server.');
+    }
+    const signal = AbortSignal.any([lifetime.signal, session.signal, ...(init.signal ? [init.signal] : [])]);
+    return fetch(input, { ...init, signal, credentials: 'omit', redirect: 'error' });
+  };
+  const client = new Client(request);
+  const store = new Store({
+    agent, serverUrl: node, connect: false, requireOnlineWrites: true,
+    // Normal signed Atomic commits, never remoteStorage revision files.
+    commitTransport: async commit => {
+      assertActive();
+      const saved = await client.postCommit(commit, new URL('/commit', node).href);
+      assertActive();
+      return saved;
+    },
+  });
+  store.injectFetch(request);
+  store.setDrive(drive);
+  const stopErrors = store.on(StoreEvents.Error, onError);
+  const close = () => {
+    if (lifetime.signal.aborted) return;
+    lifetime.abort();
+    session.signal.removeEventListener('abort', close);
+    stopErrors();
+    store.setCommitTransport(undefined);
+    store.disconnect();
+    store.setClientDb(undefined);
+    db.destroy();
+  };
+  session.signal.addEventListener('abort', close, { once: true });
+
+  const refresh = async () => {
+    assertActive();
+    const root = await store.fetchResourceFromServer(drive, { noWebSocket: true });
+    if (root.error) throw root.error;
+    if (!root.hasClasses(server.classes.drive) || root.subject !== drive ||
+        !root.getSubjects(core.properties.read).includes(agent.subject!) ||
+        !root.getSubjects(core.properties.write).includes(agent.subject!)) {
+      throw new Error('The Atomic app key no longer has read and edit access to this drive.');
+    }
+  };
+  try {
+    assertActive();
+    await db.init(location.origin);
+    if (!await db.waitForInit()) throw db.initError ?? new Error('Could not open the native Atomic index.');
+    store.setClientDb(db);
+    await refresh();
+    // Ordinary Atomic subscriptions and drive sync for native TablePage queries.
+    await store.reconnect();
+    assertActive();
+  } catch (error) {
+    close();
+    throw error;
+  }
+
+  async function listTables(): Promise<Resource[]> {
+    assertActive();
+    const subjects = new Set<string>();
+    const pageSize = 100;
+    let total: number | undefined;
+    // Query the actual drive, not the revision ledger or a partial local index.
+    for (let page = 0; ; page++) {
+      const query = new URL('/query', node);
+      query.search = new URLSearchParams({
+        drive, property: core.properties.isA, value: dataBrowser.classes.table,
+        page_size: String(pageSize), current_page: String(page),
+      }).toString();
+      const { resource } = await client.fetchResourceHTTP(query.href, {
+        serverURL: node, signInfo: { agent, serverURL: node },
+      });
+      if (resource.error) throw resource.error;
+      const ids = resource.getSubjects('https://atomicdata.dev/properties/collection/members');
+      const count = resource.get('https://atomicdata.dev/properties/collection/totalMembers');
+      if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0 ||
+          (total !== undefined && count !== total) ||
+          ids.length !== Math.min(pageSize, Math.max(0, count - page * pageSize))) {
+        throw new Error('The Atomic table listing changed during refresh. Try again.');
+      }
+      total = count;
+      for (const id of ids) {
+        if (subjects.has(id)) throw new Error('The Atomic table listing contained a duplicate.');
+        subjects.add(id);
+      }
+      if (subjects.size === total) break;
+    }
+    const tables: Resource[] = [];
+    const ids = [...subjects];
+    for (let offset = 0; offset < ids.length; offset += 24) {
+      const batch = await Promise.all(ids.slice(offset, offset + 24).map(id => store.getResource(id)));
+      for (const table of batch) {
+        if (table.error) throw table.error;
+        tables.push(table);
+      }
+    }
+    assertActive();
+    return tables;
+  }
+
+  async function createTable(name: string) {
+    await refresh();
+    const root = await store.getResource(drive);
+    if (!root.get(server.properties.defaultOntology)) await store.createDefaultOntology(root);
+    const ontology = await store.getResource(String(root.get(server.properties.defaultOntology)));
+    if (ontology.error) throw ontology.error;
+    const result = await buildTableFromSpec(store, { name, rowName: 'Row', columns: [] }, {
+      parent: drive,
+      driveSubject: drive,
+      addToOntology: async resource => {
+        if (await resource.save() !== 'persisted') throw new Error('The Atomic row class was not saved.');
+        await ontology.push(core.properties.classes, [resource.subject], true);
+        if (await ontology.save() !== 'persisted') throw new Error('The Atomic ontology was not saved.');
+      },
+    });
+    return result.tableSubject;
+  }
+
+  return { store, close, refresh, listTables, createTable };
+}
+
+async function openRevisionWorkspace(connection: StorageConnection, onError: (error: unknown) => void) {
   const [agent, hash] = await Promise.all([
     Agent.generateNonExtractable(),
     crypto.subtle.digest('SHA-256', new TextEncoder().encode(storageKey(connection))),

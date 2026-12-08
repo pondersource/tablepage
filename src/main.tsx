@@ -54,6 +54,7 @@ function resourceURL(subject: string, extra?: Record<string, string>) {
 
 function App() {
   const [connection, setConnection] = useState(currentConnection);
+  const [legacyAtomic, setLegacyAtomic] = useState(false);
   const [error, setError] = useState('');
   const widgetTarget = useRef<HTMLDivElement>(null);
 
@@ -67,6 +68,7 @@ function App() {
 
     const updateConnection = () => {
       const next = currentConnection();
+      if (next?.backend !== 'atomic') setLegacyAtomic(false);
       setConnection(previous => previous?.remote === next?.remote &&
         previous?.address === next?.address && previous?.backend === next?.backend ? previous : next);
       setError('');
@@ -93,15 +95,20 @@ function App() {
         <p>Connect your storage to create tables and edit them across devices.</p>
       </>}
       <div ref={widgetTarget} />
+      {connection?.backend === 'atomic' && <button type="button" onClick={() => {
+        history.replaceState(null, '', location.pathname);
+        setLegacyAtomic(value => !value);
+      }}>{legacyAtomic ? 'Open native Atomic tables' : 'Open legacy TablePage tables'}</button>}
       {!connection && error && <p className="notice" role="alert">{error}</p>}
     </section>
-    {connection && <Connected key={storageKey(connection)} connection={connection} authError={error} />}
+    {connection && <Connected key={storageKey(connection) + String(legacyAtomic)} connection={connection} authError={error} legacyAtomic={legacyAtomic} />}
   </div>;
 }
 
-function Connected({ connection, authError }: {
+function Connected({ connection, authError, legacyAtomic }: {
   connection: StorageConnection;
   authError: string;
+  legacyAtomic: boolean;
 }) {
   const [workspace, setWorkspace] = useState<Workspace>();
   const [tables, setTables] = useState<Table[]>([]);
@@ -123,7 +130,7 @@ function Connected({ connection, authError }: {
     let timer: ReturnType<typeof setInterval> | undefined;
     const report = (failure: unknown) => { if (active) setError(message(failure)); };
     const load = async () => {
-      const session = await openWorkspace(connection, report);
+      const session = await openWorkspace(connection, report, legacyAtomic);
       if (!active) return session.close();
       close = session.close;
       const update = async () => {
@@ -144,7 +151,7 @@ function Connected({ connection, authError }: {
       clearInterval(timer);
       close?.();
     };
-  }, [connection, attempt]);
+  }, [connection, attempt, legacyAtomic]);
 
   const subject = search.subject || tables[0]?.subject;
   const table = tables.find(candidate => candidate.subject === subject);
@@ -244,7 +251,7 @@ function Editor({ workspace, subject, search, navigate }: {
     };
     const unsupported = () => <p role="status">This action requires an AtomicServer connection.</p>;
     return {
-      settings: { drive: '', contentLanguage: 'en', setContentLanguage: () => {}, agent: store.getAgent() },
+      settings: { drive: drive ?? '', contentLanguage: 'en', setContentLanguage: () => {}, agent: store.getAgent() },
       search: { ...search, subject },
       navigate: navigateTo,
       navigateWithTransition: options => typeof options === 'string' ? navigate(options) : navigateTo(options),
@@ -261,7 +268,7 @@ function Editor({ workspace, subject, search, navigate }: {
       ResourceCard: ({ subject: item }) => <a href={resourceURL(item)}>{item}</a>,
       errorFallback: ({ error: failure }) => <p role="alert">{failure.message}</p>,
     };
-  }, [navigate, search, store, subject]);
+  }, [navigate, search, store, subject, drive]);
 
   return <>
     {error && <p className="notice status" role="alert">{error}</p>}
