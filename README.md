@@ -7,8 +7,10 @@ controls to add rows, columns and views.
 
 Choose **Atomic** in the widget and paste your private drive’s URL. Make sure the
 drive is synced to the server in that URL. Open the approval page and grant
-**Read and edit** access. TablePage stores its revisions as app-scoped data in
-that drive. It opens the tables created through this app connection.
+**Read and edit** access. TablePage opens and creates native Atomic tables in
+that drive using the approved app key. They can also be opened in Atomic Place.
+Old app-scoped tables remain accessible via **Open legacy TablePage tables**;
+this release does not automatically migrate or delete them.
 
 The Atomic Server submodule follows `develop-tablepage`. Builds use its committed
 revision, as ELFA TablePage does. Update the gitlink to adopt a newer revision.
@@ -33,7 +35,9 @@ from the repository's `main` branch.
 
 ## Storage
 
-remoteStorage.js reads and writes the private `tablepage` module, using one
+For an Atomic connection, the app uses the native Atomic Store, signed commits,
+drive queries and synchronization. The generic file-based backends (and optional
+legacy Atomic mode) use remoteStorage.js to read and write the private `tablepage` module, using one
 immutable revision file per saved edit. Revisions carry Loro snapshots and
 merge on each device. Deletions carry a tombstone. The browser's Atomic WASM
 database indexes the materialized resources for TablePage queries. A fresh

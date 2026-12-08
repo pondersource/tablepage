@@ -95,7 +95,7 @@ async function createOwnerDrive(serverURL: string) {
     commitTransport: commit => client.postCommit(commit, endpoint),
   });
   const drive = await store.createDrive('Private TablePage acceptance drive');
-  return { drive: drive.subject, secret: Agent.buildSecret(privateKey, subject, drive.subject) };
+  return { drive: drive.subject, secret: Agent.buildSecret(privateKey, subject, drive.subject), agent };
 }
 
 async function signInOwner(page: Page, secret: string) {
@@ -105,7 +105,7 @@ async function signInOwner(page: Page, secret: string) {
 
 test('creates and reopens a table through a private drive on a separate Atomic Server', async ({ page, context, browser }, testInfo) => {
   test.setTimeout(180_000);
-  const { drive, secret } = await createOwnerDrive(fixtures.SERVER_URL);
+  const { drive, secret, agent } = await createOwnerDrive(fixtures.SERVER_URL);
   await signInOwner(page, secret);
   const first = await context.newPage();
   await connectToDrive(first, drive, testInfo);
@@ -115,6 +115,35 @@ test('creates and reopens a table through a private drive on a separate Atomic S
   await expect(first.getByRole('heading', { name: 'Atomic storage check', exact: true })).toBeVisible();
   await testInfo.attach('Atomic table desktop', { body: await first.screenshot(), contentType: 'image/png' });
 
+  // The subject must be a native resource, readable by the drive owner without
+  // using the Ponder Source app or replaying its revision files.
+  const tableSubject = new URL(first.url()).searchParams.get('subject')!;
+  expect(tableSubject).toMatch(/^atomic:/);
+  const { Client, Store, core, dataBrowser } = require('@tomic/lib') as typeof import('@tomic/lib');
+  const node = fixtures.SERVER_URL;
+  const client = new Client();
+  const ownerStore = new Store({
+    agent, serverUrl: node, connect: false, requireOnlineWrites: true,
+    commitTransport: commit => client.postCommit(commit, new URL('/commit', node).href),
+  });
+  const table = await ownerStore.fetchResourceFromServer(tableSubject, { noWebSocket: true });
+  expect(table.error).toBeUndefined();
+  expect(table.hasClasses(dataBrowser.classes.table)).toBe(true);
+  expect(table.get(core.properties.parent)).toBe(drive);
+  expect(table.get(core.properties.name)).toBe('Atomic storage check');
+  await table.set(core.properties.name, 'Native owner edit');
+  expect(await table.save()).toBe('persisted');
+  const query = new URL('/query', node);
+  query.search = new URLSearchParams({
+    drive, property: core.properties.parent, value: drive,
+    filters: JSON.stringify([{ property: core.properties.name, value: 'Ponder Source documents v1 ' + new URL(app).host }]),
+  }).toString();
+  const { resource: revisions } = await client.fetchResourceHTTP(query.href, {
+    serverURL: node, signInfo: { agent, serverURL: node },
+  });
+  expect(revisions.error).toBeUndefined();
+  expect(revisions.get('https://atomicdata.dev/properties/collection/totalMembers')).toBe(0);
+
   // Independent browser storage and a new App Key. A successful read here
   // has to come from the Atomic drive, since the local index starts empty.
   const second = await browser.newContext({ viewport: { width: 390, height: 844 } });
@@ -123,7 +152,7 @@ test('creates and reopens a table through a private drive on a separate Atomic S
     await signInOwner(owner, secret);
     const reopened = await second.newPage();
     await connectToDrive(reopened, drive, testInfo);
-    await expect(reopened.getByRole('heading', { name: 'Atomic storage check', exact: true })).toBeVisible({ timeout: 45_000 });
+    await expect(reopened.getByRole('heading', { name: 'Native owner edit', exact: true })).toBeVisible({ timeout: 45_000 });
     await expect(reopened.getByRole('grid')).toBeVisible();
     await testInfo.attach('Atomic table mobile', { body: await reopened.screenshot(), contentType: 'image/png' });
   } finally {
